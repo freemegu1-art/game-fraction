@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>분수 마을 탐험</title>
+<!-- 9강 완성 예시 ① 2D 탑뷰 탐험: 방향키(또는 화면 버튼)로 움직여 문 앞에서 문제를 풀면 문이 열린다.
+     문제는 questions.js 파일에 따로 있다(문제와 게임을 분리하면 고치기 쉽다). 그림 파일 없이 도형으로 그렸다. -->
+<style>
+  html,body{margin:0;height:100%;background:#16264A;font-family:"Pretendard","Malgun Gothic",sans-serif;overflow:hidden}
+  #wrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+  canvas{background:#9BD27A;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.35);max-width:100%;max-height:100%}
+  .hud{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:18px;color:#fff;font-weight:800;font-size:20px;text-shadow:0 2px 0 rgba(0,0,0,.3)}
+  .panel{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(22,38,74,.55)}
+  .panel.show{display:flex}
+  .box{background:#FBFAF7;border-radius:18px;padding:24px 26px;max-width:520px;width:88%;text-align:center}
+  .box h1{color:#16264A;margin:0 0 6px;font-size:30px}.box p{font-size:18px;color:#333;line-height:1.5}
+  .box .q{font-size:30px;font-weight:900;color:#16264A;margin:10px 0 14px}
+  .ch{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .ch button,.go{font-size:22px;padding:14px;border-radius:12px;border:2px solid #C9CED8;background:#fff;font-weight:800;color:#16264A;cursor:pointer}
+  .go{background:#C1462F;color:#fff;border:none;margin-top:10px;padding:14px 30px}
+  .pad{position:absolute;bottom:18px;left:18px;display:grid;grid-template-columns:repeat(3,58px);gap:6px}
+  .pad button{height:58px;border-radius:14px;border:none;background:rgba(255,255,255,.75);font-size:24px}
+  .shake{animation:sh .35s}@keyframes sh{0%,100%{transform:translate(0)}20%{transform:translate(-10px,4px)}40%{transform:translate(9px,-5px)}60%{transform:translate(-6px,3px)}80%{transform:translate(5px,-2px)}}
+
+  .hud{z-index:5;align-items:center}
+  .hud button{background:rgba(255,255,255,.85);border:none;border-radius:10px;font-size:18px;padding:2px 8px;cursor:pointer}
+  .box{max-height:90vh;overflow:auto}
+  .ch button:disabled{opacity:.45;text-decoration:line-through}
+  .fb{display:none;margin:12px 0 0;padding:12px 14px;border-radius:12px;font-size:18px;text-align:left;line-height:1.5}
+  .fb.hint{display:block;background:#FFF4D6;color:#7A5300}
+  .fb.sol{display:block;background:#E4EEF7;color:#16264A}
+  .stars{font-size:40px;letter-spacing:6px;margin:4px 0}
+  .wrong{text-align:left;font-size:15px;background:#F3F1EC;border-radius:12px;padding:10px 14px;margin-top:10px}
+  .wrong li{margin:6px 0}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="960" height="640"></canvas>
+  <div class="hud"><span id="hearts"></span><span id="score">⭐ 0</span><span id="doors">🚪 0/5</span><button id="snd" onclick="toggleSound()" title="소리 켜기/끄기">🔊</button></div>
+  <div class="pad"><span></span><button data-d="up">▲</button><span></span><button data-d="left">◀</button><button data-d="down">▼</button><button data-d="right">▶</button></div>
+  <div class="panel show" id="start"><div class="box"><h1>🏡 분수 마을 탐험</h1><p>🎯 <b>목표</b>: 잠긴 문 5개를 열고 보물 찾기<br>문 앞에 가면 분수 덧셈 문제가 나와요. 맞혀야 문이 열려요.<br>틀리면 💡힌트, 두 번 틀리면 📖풀이를 보여 줘요.<br>🕹 방향키 또는 화면 아래 버튼으로 움직여요. (❤️ 5개)</p><button class="go" onclick="startGame()">시작하기</button></div></div>
+  <div class="panel" id="quiz"><div class="box"><p id="qlabel"></p><div class="q" id="qtext"></div><div class="ch" id="qch"></div><div class="fb" id="fb"></div><button class="go" id="pass" style="display:none" onclick="passQuiz()">풀이를 봤어요 · 지나가기</button></div></div></div>
+  <div class="panel" id="end"><div class="box"><h1 id="endT"></h1><p id="endP"></p><button class="go" onclick="location.reload()">다시 하기</button></div></div>
+</div>
+<script src="questions.js"></script>
+<script>
+
+// 잠깐 뜨는 안내 글
+let toastOn = false;
+function toast(t) { let e = document.getElementById('toast'); if (!e) { e = document.createElement('div'); e.id = 'toast'; e.style.cssText = 'position:absolute;top:58px;left:50%;transform:translateX(-50%);background:#FBFAF7;color:#16264A;font-weight:800;padding:10px 18px;border-radius:12px;font-size:18px;box-shadow:0 4px 14px rgba(0,0,0,.25)'; document.getElementById('wrap').appendChild(e); } e.textContent = t; e.style.display = 'block'; toastOn = true; clearTimeout(e._t); e._t = setTimeout(() => { e.style.display = 'none'; toastOn = false; }, 1800); }
+// ===== 교육용 설정: 하트 5개, 할 때마다 문제 30개 중 5개를 골라 보기 순서까지 섞어서 낸다 =====
+const MAX_HEARTS = 5, ROUND_N = 5;
+// 고르게 섞기(피셔-예이츠)
+function shuffled(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+// 지난 판에 나온 문제는 되도록 빼고 고른다(이 브라우저에만 기억)
+const SEEN_KEY = 'seen:' + document.title;
+let seen = []; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'); } catch (e) {}
+const fresh = QUESTIONS.filter(q => !seen.includes(q.q)), old = QUESTIONS.filter(q => seen.includes(q.q));
+// 5문제를 고르고, 문제마다 보기 순서를 섞어 정답 자리가 매번 바뀌게 한다
+// 쉬움 2 · 보통 2 · 어려움 1을 골라 쉬운 문제부터 낸다(숫자를 바꾸면 난이도가 바뀐다. 합은 ROUND_N과 같게)
+const LEVELS = [['쉬움', 2], ['보통', 2], ['어려움', 1]];
+// 안 나온 문제가 모자라면 나온 지 오래된 것부터 다시 낸다
+const oldest = [...old].sort((a, b) => seen.indexOf(a.q) - seen.indexOf(b.q));
+const byLevel = LEVELS.flatMap(([lv, n]) => [...shuffled(fresh), ...oldest].filter(q => q.level === lv).slice(0, n));
+const ROUND = byLevel.map(q => {
+  const order = shuffled(q.choices.map((c, k) => k));
+  return { ...q, choices: order.map(k => q.choices[k]), answer: order.indexOf(q.answer) };
+});
+try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seen.filter(t => !ROUND.some(r => r.q === t)), ...ROUND.map(r => r.q)].slice(-(QUESTIONS.length - ROUND_N)))); } catch (e) {}
+let muted = false, tries = 0, firstTry = 0, wrongList = [], curQ = null, onDone = null;
+function toggleSound() { muted = !muted; document.getElementById('snd').textContent = muted ? '🔇' : '🔊'; }
+function shakeScreen() { const w = document.getElementById('wrap'); w.classList.remove('shake'); void w.offsetWidth; w.classList.add('shake'); }
+// 문제 창 열기: label = 누가 묻는지, done(맞혔는지, 받은 별) = 문제가 끝난 뒤 게임에서 할 일
+function openQuiz(label, done) {
+  playing = false; onDone = done; tries = 0; curQ = ROUND[qi % ROUND.length];
+  document.getElementById('qlabel').textContent = label;
+  document.getElementById('qtext').textContent = curQ.q;
+  document.getElementById('qch').innerHTML = curQ.choices.map((c, k) => `<button data-k="${k}">${c}</button>`).join('');
+  document.querySelectorAll('#qch button').forEach(b => b.onclick = () => pick(+b.dataset.k, b));
+  const fb = document.getElementById('fb'); fb.className = 'fb'; fb.textContent = '';
+  document.getElementById('pass').style.display = 'none';
+  document.getElementById('quiz').classList.add('show');
+}
+function pick(k, btn) {
+  const fb = document.getElementById('fb');
+  if (k === curQ.answer) {
+    const pts = tries === 0 ? 10 : 5; if (tries === 0) firstTry++;
+    score += pts; sGood(); closeQuiz(); onDone(true, pts); return;
+  }
+  hearts--; sBad(); shakeScreen(); btn.disabled = true; tries++;
+  if (hearts <= 0) { wrongList.push(curQ); closeQuiz(); hud(); return finish(false); }
+  if (tries === 1) { fb.className = 'fb hint'; fb.innerHTML = `💡 힌트: ${curQ.hint}<br>다시 골라 보세요.`; }
+  else {
+    wrongList.push(curQ);
+    fb.className = 'fb sol'; fb.innerHTML = `📖 풀이: ${curQ.solution}<br><b>정답: ${curQ.choices[curQ.answer]}</b>`;
+    document.querySelectorAll('#qch button').forEach(b => b.disabled = true);
+    document.getElementById('pass').style.display = 'inline-block';
+  }
+  hud();
+}
+function passQuiz() { closeQuiz(); onDone(false, 0); }
+function closeQuiz() { document.getElementById('quiz').classList.remove('show'); qi++; hud(); if (hearts > 0) playing = true; }
+// 끝 화면: 점수, 별 3개 중 몇 개, 칭찬 한 줄, 틀렸던 문제와 풀이
+function endScreen(win, title, line) {
+  const stars = !win ? 0 : firstTry >= ROUND_N ? 3 : firstTry >= 3 ? 2 : 1;
+  const praise = ['풀이를 다시 보고 한 번 더 도전해 봐요!', '끝까지 해냈어요! 틀린 문제의 풀이를 꼭 다시 보세요.', '잘했어요! 거의 다 한 번에 맞혔어요.', '완벽해요! 모든 문제를 한 번에 맞혔어요.'][stars];
+  const list = wrongList.length ? `<div class="wrong"><b>다시 볼 문제</b><ul>${wrongList.map(q => `<li>${q.q}<br>→ 정답 <b>${q.choices[q.answer]}</b> · ${q.solution}</li>`).join('')}</ul></div>` : '';
+  document.getElementById('endT').textContent = title;
+  document.getElementById('endP').innerHTML = `<div class="stars">${'⭐'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>점수 ⭐ ${score} · ${line}<br><b>${praise}</b>${list}`;
+  document.getElementById('end').classList.add('show');
+}
+
+// ===== 게임 설정 (여기 숫자를 바꾸면 게임이 바뀐다) =====
+const T = 64, COLS = 15, ROWS = 10;           // 칸 크기와 지도 크기
+const MAP = [                                  // # 벽, D 문, . 길, T 나무, G 목표(보물)
+  '###############',
+  '#....T....#...#',
+  '#.##...##.D.G.#',
+  '#.#T...#..#...#',
+  '#.D....D..#####',
+  '#.#....#......#',
+  '#.###.####.##.#',
+  '#....D.....#T.#',
+  '#.T........D..#',
+  '###############'];
+const ctx = document.getElementById('c').getContext('2d');
+let P = { x: 1, y: 8, px: 64, py: 512, dir: 'down' }, hearts = MAX_HEARTS, score = 0, opened = 0, playing = false, pendingDoor = null, qi = 0, sparks = [];
+const doors = []; MAP.forEach((r, y) => [...r].forEach((c, x) => { if (c === 'D') doors.push({ x, y, open: false }); }));
+const cell = (x, y) => (MAP[y] || '#')[x] || '#';
+// ===== 소리 (그림·소리 파일 없이 브라우저로 만든 효과음) =====
+const AC = new (window.AudioContext || window.webkitAudioContext)();
+function beep(f, d = .12, type = 'square') { if (muted) return; const o = AC.createOscillator(), g = AC.createGain(); o.type = type; o.frequency.value = f; g.gain.value = .08; o.connect(g); g.connect(AC.destination); o.start(); o.stop(AC.currentTime + d); }
+const sGood = () => { beep(660); setTimeout(() => beep(880), 110); setTimeout(() => beep(1320, .2), 220); }, sBad = () => beep(160, .3, 'sawtooth');
+// ===== 그리기 =====
+function draw() {
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const c = cell(x, y), X = x * T, Y = y * T;
+    ctx.fillStyle = (x + y) % 2 ? '#9BD27A' : '#93CB72'; ctx.fillRect(X, Y, T, T);
+    if (c === '#') { ctx.fillStyle = '#8A6F5A'; ctx.fillRect(X, Y, T, T); ctx.fillStyle = '#A0826B'; ctx.fillRect(X + 4, Y + 4, T - 8, T / 2 - 6); }
+    if (c === 'T') { ctx.fillStyle = '#6B4A2B'; ctx.fillRect(X + 26, Y + 36, 12, 22); ctx.fillStyle = '#3E8E5E'; ctx.beginPath(); ctx.arc(X + 32, Y + 28, 22, 0, 7); ctx.fill(); }
+    if (c === 'G') { ctx.fillStyle = '#B8862F'; ctx.fillRect(X + 12, Y + 22, 40, 28); ctx.fillStyle = '#F2C66D'; ctx.fillRect(X + 12, Y + 16, 40, 12); ctx.font = '20px sans-serif'; ctx.fillText('✨', X + 22, Y + 14); }
+  }
+  doors.forEach(d => { const X = d.x * T, Y = d.y * T; ctx.fillStyle = d.open ? 'rgba(242,198,109,.35)' : '#C1462F'; ctx.fillRect(X + 6, Y + 4, T - 12, T - 8);
+    if (!d.open) { ctx.fillStyle = '#FBFAF7'; ctx.font = 'bold 26px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('?', X + T / 2, Y + 42); ctx.textAlign = 'left'; } });
+  // 주인공 (부드럽게 이동)
+  P.px += (P.x * T - P.px) * .35; P.py += (P.y * T - P.py) * .35;
+  const cx = P.px + T / 2, cy = P.py + T / 2;
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.ellipse(cx, cy + 22, 18, 7, 0, 0, 7); ctx.fill();
+  ctx.fillStyle = '#4A7C8C'; ctx.fillRect(cx - 14, cy - 2, 28, 24);
+  ctx.fillStyle = '#F6D7B8'; ctx.beginPath(); ctx.arc(cx, cy - 12, 15, 0, 7); ctx.fill();
+  ctx.fillStyle = '#22262E'; const ex = { left: -5, right: 5, up: 0, down: 0 }[P.dir]; if (P.dir !== 'up') { ctx.fillRect(cx - 6 + ex, cy - 14, 4, 4); ctx.fillRect(cx + 3 + ex, cy - 14, 4, 4); }
+  ctx.fillStyle = '#16264A'; ctx.fillRect(cx - 15, cy - 28, 30, 9);
+  // 반짝임
+  sparks = sparks.filter(s => s.t > 0); sparks.forEach(s => { s.x += s.vx; s.y += s.vy; s.t--; ctx.fillStyle = `rgba(242,198,109,${s.t / 30})`; ctx.fillRect(s.x, s.y, 6, 6); });
+  requestAnimationFrame(draw);
+}
+// ===== 움직이기 =====
+function move(d) {
+  if (!playing) return; P.dir = d;
+  const nx = P.x + ({ left: -1, right: 1 }[d] || 0), ny = P.y + ({ up: -1, down: 1 }[d] || 0), c = cell(nx, ny);
+  if (c === '#' || c === 'T') return;
+  const door = doors.find(o => o.x === nx && o.y === ny && !o.open);
+  if (door) { askQuestion(door); return; }
+  P.x = nx; P.y = ny; beep(320, .03, 'triangle');
+  if (c === 'G') { if (opened === doors.length) finish(true); else { P.x -= ({ left: -1, right: 1 }[d] || 0); P.y -= ({ up: -1, down: 1 }[d] || 0); beep(120, .08); toast(`문 ${doors.length - opened}개를 더 열어야 보물을 가질 수 있어요`); } }
+}
+addEventListener('keydown', e => { const m = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', a: 'left', d: 'right', w: 'up', s: 'down' }[e.key]; if (m) { e.preventDefault(); move(m); } });
+document.querySelectorAll('.pad button').forEach(b => b.onpointerdown = () => move(b.dataset.d));
+// ===== 문제 =====
+function askQuestion(door) {
+  pendingDoor = door;
+  openQuiz(`🚪 잠긴 문 (${opened + 1}/${doors.length})`, (ok, pts) => {
+    door.open = true; opened++;                    // 맞히거나 풀이를 보면 문이 열린다
+    const n = ok ? 30 : 10;
+    for (let i = 0; i < n; i++) sparks.push({ x: door.x * T + 32, y: door.y * T + 32, vx: (Math.random() - .5) * 8, vy: (Math.random() - .5) * 8, t: 30 });
+    hud();
+  });
+}
+function hud() { document.getElementById('hearts').textContent = '❤️'.repeat(Math.max(0, hearts)) + '🤍'.repeat(MAX_HEARTS - Math.max(0, hearts)); document.getElementById('score').textContent = '⭐ ' + score; document.getElementById('doors').textContent = `🚪 ${opened}/${doors.length}`; }
+function startGame() { AC.resume(); document.getElementById('start').classList.remove('show'); playing = true; }
+function finish(win) {
+  playing = false; if (win) { score += hearts * 5; sGood(); }
+  endScreen(win, win ? '🏆 보물을 찾았어요!' : '😢 하트가 모두 사라졌어요', `연 문 ${opened}/${doors.length}`);
+}
+hud(); draw();
+</script>
+</body>
+</html>
